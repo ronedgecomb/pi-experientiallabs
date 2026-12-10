@@ -91,6 +91,8 @@ test("matches account capabilities by exact ID then canonical slug while preserv
     { id: "vendor/demo", canonical_slug: "demo", supported_parameters: ["tools"] },
     { id: "vendor/demo:fast", canonical_slug: "demo", supported_parameters: ["tools"] },
     { id: "vendor/demo:free", canonical_slug: "demo", supported_parameters: ["tools"] },
+    { id: "vendor/promo:free", canonical_slug: "promo:free", supported_parameters: ["tools"] },
+    { id: "vendor/limited:free", canonical_slug: "limited:free", supported_parameters: ["tools", "reasoning"] },
     { id: "vendor/other", canonical_slug: "other", supported_parameters: ["tools", "reasoning"] },
   ] };
   const capabilities = { data: [
@@ -99,12 +101,16 @@ test("matches account capabilities by exact ID then canonical slug while preserv
     { id: "vendor/demo:fast", supported_reasoning_efforts: ["low"] },
     { id: "demo:fast", supported_reasoning_efforts: ["minimal"] },
     { id: "demo:free", supported_reasoning_efforts: ["medium"] },
+    { id: "promo", supports_reasoning: true, supported_reasoning_efforts: ["none", "low", "high"] },
+    { id: "promo:free", object: "model" },
+    { id: "limited", supports_reasoning: true, supported_reasoning_efforts: ["high"] },
+    { id: "limited:free", supports_reasoning: false },
     { id: "other", supports_reasoning: false, supported_reasoning_efforts: [] },
     { id: "private-only", supported_reasoning_efforts: ["medium"] },
   ] };
   const models = parseCatalog(catalog, "experiential", hosted, capabilities);
   assert.deepEqual(models.map(m => [m.id, getSupportedThinkingLevels(m)]), [
     ["vendor/demo", ["high", "max"]], ["vendor/demo:fast", ["low"]], ["vendor/demo:free", ["medium"]],
-    ["vendor/other", ["off"]],
+    ["vendor/promo:free", ["off", "low", "high"]], ["vendor/limited:free", ["off"]], ["vendor/other", ["off"]],
   ]);
 });

@@ -124,7 +124,8 @@ test("hosted discovery keeps known efforts during a capabilities outage and isol
 test("hosted discovery uses the ordered default route when a catalog page omits it", async t => {
   const root = "https://gateway.test/api/v1";
   const slug = "deepseek-v4.1-flash";
-  const ids = ["vendor/" + slug, "vendor/" + slug + ":fast"];
+  const ids = ["vendor/" + slug, "vendor/" + slug + ":fast", "vendor/" + slug + ":free"];
+  const disabledVariant = "vendor/" + slug + ":online";
   const providers = [
     { id: "later", capabilities: { supported_reasoning_efforts: ["low"] } },
     { id: "closed", available_to_org: false, capabilities: { supported_reasoning_efforts: ["minimal"] } },
@@ -137,12 +138,18 @@ test("hosted discovery uses the ordered default route when a catalog page omits 
     if (pathname === "/api/v1/models") return Response.json({ data: [
       { id: ids[0], canonical_slug: slug, supported_parameters: ["tools", "reasoning"] },
       { id: ids[1], canonical_slug: slug },
+      { id: ids[2], canonical_slug: slug + ":free", supported_parameters: ["tools", "reasoning"] },
+      { id: disabledVariant, canonical_slug: slug + ":online", supported_parameters: ["tools", "reasoning"] },
     ] });
-    if (pathname === "/v1/models") return Response.json({ data: [{ id: slug }] });
+    if (pathname === "/v1/models") return Response.json({ data: [
+      { id: slug },
+      { id: slug + ":free" },
+      { id: slug + ":online", supports_reasoning: false },
+    ] });
     if (pathname === "/api/models") {
       const row = searchParams.get("offset") === "0" ? { model: { slug: "catalog-only" } }
         : { model: { slug }, providers, default_provider_ids: [] };
-      return Response.json({ models: [row], total: 2 });
+      return Response.json({ models: [row], total: 3 });
     }
     if (pathname === "/api/models/" + slug) return Response.json({ providers, default_waterfall: [
       { position: 2, model_provider_id: "later" }, { position: 0, model_provider_id: "closed" },
@@ -155,7 +162,9 @@ test("hosted discovery uses the ordered default route when a catalog page omits 
   await models.login("experiential", "api_key", { prompt: async () => "test-key", notify() {} });
   assert.equal((await models.refresh()).errors.size, 0);
   for (const id of ids) assert.deepEqual(getSupportedThinkingLevels(models.getModel("experiential", id)), ["off", "high", "max"]);
+  assert.deepEqual(getSupportedThinkingLevels(models.getModel("experiential", disabledVariant)), ["off"]);
   assert.equal(models.getModel("experiential", "catalog-only"), undefined);
+  assert.equal(calls.filter(url => new URL(url).pathname === "/api/models").length, 2);
   assert.equal(calls.filter(url => new URL(url).pathname === "/api/models/" + slug).length, 1);
 });
 
