@@ -48,6 +48,11 @@ function tokenLimits(entry: Record<string, unknown>): Pick<ChatModel, "contextWi
   return { contextWindow: total ? Math.min(total, contextWindow) : contextWindow, maxTokens };
 }
 
+export function catalogSlug(id: string, canonicalSlug: unknown): string {
+  const slug = typeof canonicalSlug === "string" && canonicalSlug.trim() ? canonicalSlug.trim() : id;
+  return slug.replace(/:[^/:]+$/, "") || slug;
+}
+
 export function thinkingSettings(api: GatewayApi, efforts: unknown, supported: unknown, fallback: boolean) {
   if (supported === false) return { reasoning: false, thinkingLevelMap: {} };
   if (!Array.isArray(efforts)) return { reasoning: supported === true || fallback };
@@ -82,10 +87,11 @@ function chatModel(entry: Record<string, unknown>, provider: GatewayId, baseUrl:
   const advertisedReasoning = Array.isArray(parameters)
     ? parameters.includes("reasoning") || parameters.includes("include_reasoning")
     : api !== "openai-completions";
-  const slug = typeof entry.canonical_slug === "string" ? entry.canonical_slug : id;
+  const slug = typeof entry.canonical_slug === "string" && entry.canonical_slug.trim() ? entry.canonical_slug.trim() : id;
   const suffix = id.match(/:[^/:]+$/)?.[0];
   const nativeId = suffix && !slug.includes(":") ? slug + suffix : slug;
-  const details = detailsById.get(id) ?? detailsById.get(nativeId) ?? detailsById.get(slug);
+  const details = detailsById.get(id) ?? detailsById.get(nativeId) ?? detailsById.get(slug)
+    ?? detailsById.get(catalogSlug(id, entry.canonical_slug));
   const thinking = thinkingSettings(api, entry.supported_reasoning_efforts ?? details?.supported_reasoning_efforts,
     entry.supports_reasoning ?? details?.supports_reasoning, advertisedReasoning);
   const prices = record(entry.pricing);

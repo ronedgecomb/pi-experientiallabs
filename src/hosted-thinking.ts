@@ -1,5 +1,5 @@
 import type { ModelsStoreEntry } from "@earendil-works/pi-ai";
-import { record, thinkingSettings, type ChatModel } from "./catalog.ts";
+import { catalogSlug, record, thinkingSettings, type ChatModel } from "./catalog.ts";
 
 type Row = Record<string, unknown>;
 type List = (url: string) => Promise<unknown>;
@@ -65,7 +65,7 @@ export async function fillHostedThinking(models: ChatModel[], entries: unknown[]
     if (typeof entry?.id !== "string") continue;
     const model = unresolved.get(entry.id);
     if (model && (model.reasoning || !Array.isArray(entry.supported_parameters))) {
-      slugs.set(entry.id, typeof entry.canonical_slug === "string" ? entry.canonical_slug : entry.id);
+      slugs.set(entry.id, catalogSlug(entry.id, entry.canonical_slug));
     }
   }
   const capabilities = await platformCapabilities(url, new Set(slugs.values()), list);
