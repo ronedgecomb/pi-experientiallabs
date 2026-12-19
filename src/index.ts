@@ -3,10 +3,21 @@ import { createProvider, envApiKeyAuth, type ApiKeyAuth, type ApiKeyCredential, 
 import { anthropicMessagesApi, openAICompletionsApi, openAIResponsesApi } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { parseCatalog, type GatewayApi, type GatewayId } from "./catalog.ts";
-import { fillHostedThinking } from "./hosted-thinking.ts";
+import { fillHostedMetadata } from "./hosted-thinking.ts";
 
 const hostedUrl = "https://api.experientiallabs.ai/api/v1";
 const localUrl = "http://127.0.0.1:8000/v1";
+const savedAliases = new Map([
+  ["experiential-small-model", "experiential-small"],
+  ["experiential-large-model", "experiential-large"],
+]);
+// Pi uses the first available model as its fallback and clamps thinking before discovery.
+const hostedAliases = [
+  { id: "experiential-small", supported_reasoning_efforts: ["none", "low", "medium", "high", "xhigh", "max"] },
+  { id: "experiential-medium" },
+  { id: "experiential-large" },
+  ...[...savedAliases.keys()].map(id => ({ id })),
+];
 
 function apiRoot(value: string): string {
   const url = new URL(value);
@@ -63,7 +74,6 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
   const catalogRoot = (override?: string) => localEndpoint ?? apiRoot(override ?? baseUrl);
   const keyVariables = hosted ? ["EXPLABS_API_KEY", "EXP_API_KEY"] : ["EXP_GATEWAY_KEY"];
   const name = hosted ? "Experiential Labs" : "Experiential Labs (self-hosted)";
-  const aliases = hosted ? ["experiential-small-model", "experiential-large-model"] : [];
   const provider = createProvider<GatewayApi>({
     id,
     name,
@@ -74,7 +84,7 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
       "openai-responses": openAIResponsesApi(),
       "anthropic-messages": anthropicMessagesApi(),
     },
-    models: parseCatalog({ data: aliases.map(id => ({ id })) }, id, baseUrl),
+    models: hosted ? parseCatalog({ data: hostedAliases }, id, baseUrl) : [],
     async fetchModels(context) {
       const key = context.credential?.type === "api_key" && context.credential.key;
       if (!key) throw new Error("Sign in to " + name + " in Pi before refreshing its models.");
@@ -97,7 +107,11 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
       ]);
       const models = parseCatalog(catalog, id, root, capabilities);
       if (hasNativeCatalog) {
-        await fillHostedThinking(models, catalog.data, context.stored, new URL("../models", root + "/"), list);
+        await fillHostedMetadata(models, catalog.data, context.stored, new URL("../models", root + "/"), list);
+        for (const [alias, current] of savedAliases) {
+          const model = models.find(model => model.id === current);
+          if (model && !models.some(model => model.id === alias)) models.push({ ...model, id: alias });
+        }
       }
       return models;
     },
