@@ -7,6 +7,36 @@ import { gatewayProvider } from "../src/index.ts";
 const id = "experiential-local";
 const endpoint = "http://127.0.0.1:8000/v1";
 
+test("hosted startup aliases work offline and saved alias spellings refresh with their models", async t => {
+  const models = createModels({ credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore() });
+  const provider = "experiential";
+  const root = "https://gateway.test/api/v1";
+  models.setProvider(gatewayProvider(provider, root));
+  const find = id => models.getModel(provider, id);
+  for (const size of ["small", "medium", "large"]) assert.ok(find("experiential-" + size));
+  assert.ok(find("experiential-small-model"));
+  assert.ok(find("experiential-large-model"));
+  await models.login(provider, "api_key", { prompt: async () => "test-key", notify() {} });
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === root + "/models") return Response.json({ data: [
+      { id: "experiential-small", context_length: 100_000, max_input_tokens: 80_000 },
+      { id: "experiential-large", max_input_tokens: 150_000 },
+      { id: "experiential-large-model", max_input_tokens: 90_000 },
+    ] });
+    return Response.json({ data: [
+      { id: "experiential-small", supported_reasoning_efforts: ["low", "high"], input_cost_per_million_tokens_usd: 0.1 },
+    ] });
+  });
+  assert.equal((await models.refresh()).errors.size, 0);
+  await models.refresh({ allowNetwork: false });
+  const small = find("experiential-small-model");
+  assert.equal(small.id, "experiential-small-model");
+  assert.equal(small.contextWindow, 80_000);
+  assert.equal(small.cost.input, 0.1);
+  assert.deepEqual(getSupportedThinkingLevels(small), ["low", "high"]);
+  assert.equal(find("experiential-large-model").contextWindow, 90_000);
+});
+
 test("Pi login, refresh, offline restore, and key rotation use the active gateway account", async t => {
   const credentials = new InMemoryCredentialStore();
   const modelsStore = new InMemoryModelsStore();
@@ -166,6 +196,44 @@ test("hosted discovery uses the ordered default route when a catalog page omits 
   assert.equal(models.getModel("experiential", "catalog-only"), undefined);
   assert.equal(calls.filter(url => new URL(url).pathname === "/api/models").length, 2);
   assert.equal(calls.filter(url => new URL(url).pathname === "/api/models/" + slug).length, 1);
+});
+
+test("hosted discovery applies platform input budgets without extra per-model requests", async t => {
+  const root = "https://gateway.test/api/v1";
+  const calls = [];
+  const catalog = { data: [
+    { id: "vendor/chat", canonical_slug: "chat", context_length: 100_000, supported_parameters: ["tools"] },
+    { id: "vendor/chat:fast", canonical_slug: "chat", context_length: 100_000, max_input_tokens: 60_000 },
+    { id: "vendor/plain", canonical_slug: "plain", context_length: 50_000, supported_parameters: ["tools"] },
+    { id: "vendor/missing", canonical_slug: "missing", context_length: 32_000, supported_parameters: ["tools"] },
+  ] };
+  const native = { data: [
+    { id: "chat", supports_reasoning: true, supported_reasoning_efforts: ["low"], maximum_output_tokens: 20_000 },
+    { id: "plain", supports_reasoning: false, maximum_output_tokens: 10_000 },
+    { id: "missing", supports_reasoning: false, maximum_output_tokens: 4096 },
+  ] };
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(url);
+    if (url === root + "/models") return Response.json(catalog);
+    if (url === "https://gateway.test/v1/models") return Response.json(native);
+    if (url === "https://gateway.test/api/models?supports=tools&limit=500&offset=0") {
+      return Response.json({ models: [
+        { model: { slug: "chat", max_input_tokens: 100_000 } },
+        { model: { slug: "plain", max_input_tokens: 38_000 } },
+      ], total: 2 });
+    }
+    return new Response(null, { status: 404 });
+  });
+  const models = createModels();
+  models.setProvider(gatewayProvider("experiential", root));
+  await models.login("experiential", "api_key", { prompt: async () => "test-key", notify() {} });
+  assert.equal((await models.refresh()).errors.size, 0);
+  const loaded = catalog.data.map(({ id }) => models.getModel("experiential", id));
+  assert.deepEqual(loaded.map(m => [m.contextWindow, m.maxTokens]), [
+    [100_000, 20_000], [60_000, 20_000], [38_000, 10_000], [27_904, 4096],
+  ]);
+  assert.deepEqual(getSupportedThinkingLevels(loaded[0]), ["low"]);
+  assert.equal(calls.length, 3);
 });
 
 test("Pi sends the selected efforts over the hosted Messages, Responses, and chat endpoints", async t => {

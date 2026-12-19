@@ -20,13 +20,15 @@ From a checkout, use `pi install .`. Start Pi, or run `/reload` in an open sessi
 
 Use `/thinking` to choose an effort the gateway advertises for that model. Pi labels the gateway's `none` effort `off`. When the hosted model list omits the efforts, the extension looks them up on the model's default route in the platform catalog. It can also reuse levels saved for the same account and gateway. With only a reasoning support flag, Pi uses its default levels. [Experiential platform catalog](https://docs.experientiallabs.ai/reference/list-catalog-models)
 
-The hosted gateway's `experiential-small-model` and `experiential-large-model` aliases work from the first launch. With a key configured, you can use either from the command line.
+With a key configured, you can use `experiential-small`, `experiential-medium`, or `experiential-large` from the first launch. Existing sessions and scripts can still use `experiential-small-model` and `experiential-large-model`.
+
+The extension offers `experiential-small` first when Pi falls back to the available Experiential models. Pi defaults to `medium` thinking. To start with this model even when other providers are available, set `"defaultProvider": "experiential"` and `"defaultModel": "experiential-small"` in [Pi’s settings](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md).
 
 ```sh
-pi --model experiential/experiential-small-model -p "Summarize this project."
+pi --model experiential/experiential-small -p "Summarize this project."
 ```
 
-After discovery, `pi --list-models experiential` shows the saved models for use in scripts. The extension uses the advertised input limit when available. When the catalog gives a combined context window, it reserves space for the model's output. Pi uses advertised token prices for cost estimates. Missing prices contribute zero to the estimate. [Experiential's guide for coding agents](https://docs.experientiallabs.ai/docs/coding-agents#context-budget-use-max_input_tokens)
+After discovery, `pi --list-models experiential` shows the saved models for use in scripts. The extension checks [your account's model catalog](https://docs.experientiallabs.ai/reference/list-models) for tool support, output limits, and token prices. It uses the [advertised input limit](https://docs.experientiallabs.ai/docs/coding-agents#context-budget-use-max_input_tokens) when available. For a combined context window, it reserves space for output. Missing prices contribute zero to Pi's cost estimate.
 
 ## Self-hosted gateway
 

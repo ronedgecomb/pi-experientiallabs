@@ -99,7 +99,7 @@ test("matches account capabilities by exact ID then canonical slug while preserv
     { id: "vendor/demo", object: "model" },
     { id: "demo", supports_reasoning: true, supported_reasoning_efforts: ["high", "max"] },
     { id: "vendor/demo:fast", supported_reasoning_efforts: ["low"] },
-    { id: "demo:fast", supported_reasoning_efforts: ["minimal"] },
+    { id: "demo:fast", supports_reasoning: false, supported_reasoning_efforts: ["minimal"] },
     { id: "demo:free", supported_reasoning_efforts: ["medium"] },
     { id: "promo", supports_reasoning: true, supported_reasoning_efforts: ["none", "low", "high"] },
     { id: "promo:free", object: "model" },
@@ -113,4 +113,54 @@ test("matches account capabilities by exact ID then canonical slug while preserv
     ["vendor/demo", ["high", "max"]], ["vendor/demo:fast", ["low"]], ["vendor/demo:free", ["medium"]],
     ["vendor/promo:free", ["off", "low", "high"]], ["vendor/limited:free", ["off"]], ["vendor/other", ["off"]],
   ]);
+});
+
+test("account routes determine tool support, image support, and chat token limits", () => {
+  const catalog = { data: [
+    { id: "vendor/chat", canonical_slug: "chat", supported_parameters: [], context_length: 64_000,
+      top_provider: { max_completion_tokens: null } },
+    { id: "vendor/no-tools", canonical_slug: "no-tools", supported_parameters: ["tools"] },
+    { id: "no-chat", supported_parameters: ["tools"] },
+    { id: "image", output_modalities: ["image"] },
+    { id: "unknown", supported_parameters: ["tools"], input_modalities: ["image"] },
+  ] };
+  const native = { data: [
+    { id: "chat", supports_tools: true, supports_image_input: true, maximum_output_tokens: 16_000,
+      chat_max_tokens_field: "max_tokens" },
+    { id: "no-tools", supports_tools: false },
+    { id: "no-chat", supports_completions: false },
+    { id: "image", supports_tools: true },
+    { id: "unknown", supports_tools: null, supports_image_input: false },
+  ] };
+  const models = parseCatalog(catalog, "experiential", hosted, native);
+  assert.deepEqual(models.map(m => m.id), ["vendor/chat", "unknown"]);
+  assert.deepEqual(models[0].input, ["text", "image"]);
+  assert.deepEqual(models[1].input, ["text"]);
+  assert.equal(models[0].maxTokens, 16_000);
+  assert.equal(models[0].contextWindow, 48_000);
+  assert.deepEqual(models[0].compat, { maxTokensField: "max_tokens" });
+});
+
+test("fills missing rates from native pricing without billing variants at the base rate", () => {
+  const catalog = { data: [
+    { id: "vendor/chat", canonical_slug: "chat", pricing: { prompt: "0.000002" } },
+    { id: "vendor/chat:fast", canonical_slug: "chat", pricing: { prompt: "0.000004" } },
+    { id: "vendor/chat:free", canonical_slug: "chat:free", pricing: { prompt: "0" } },
+  ] };
+  const native = { data: [
+    { id: "chat", input_cost_per_million_tokens_usd: 3, output_cost_per_million_tokens_usd: 10,
+      cached_input_cost_per_million_tokens_usd: 0.2, cache_write_cost_per_million_tokens_usd: 2.5 },
+    { id: "chat:fast", pricing: { output_nano_usd_per_million_tokens: 20_000_000_000 } },
+  ] };
+  const models = parseCatalog(catalog, "experiential", hosted, native);
+  assert.deepEqual(models.map(m => m.cost), [
+    { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+    { input: 4, output: 20, cacheRead: 0, cacheWrite: 0 },
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  ]);
+  const [direct] = parseCatalog({ data: [{ id: "local", pricing: {
+    input_nano_usd_per_million_tokens: 100_000_000, output_nano_usd_per_million_tokens: 500_000_000,
+    cached_input_nano_usd_per_million_tokens: 10_000_000, cache_write_nano_usd_per_million_tokens: 125_000_000,
+  } }] }, "experiential-local", local);
+  assert.deepEqual(direct.cost, { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
 });

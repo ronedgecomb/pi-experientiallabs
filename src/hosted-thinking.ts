@@ -1,5 +1,5 @@
 import type { ModelsStoreEntry } from "@earendil-works/pi-ai";
-import { catalogSlug, record, thinkingSettings, type ChatModel } from "./catalog.ts";
+import { catalogSlug, positiveInteger, record, thinkingSettings, type ChatModel } from "./catalog.ts";
 
 type Row = Record<string, unknown>;
 type List = (url: string) => Promise<unknown>;
@@ -17,11 +17,13 @@ function leadRoute(row: Row, ids: unknown[]) {
   }
 }
 
-async function platformCapabilities(url: URL, wanted: Set<string>, list: List) {
-  const result = new Map<string, Row>();
+async function platformMetadata(url: URL, reasoning: Set<string>, budgets: Set<string>, list: List) {
+  const wanted = new Set([...reasoning, ...budgets]);
+  const capabilities = new Map<string, Row>();
+  const inputs = new Map<string, number>();
   const details: string[] = [];
   const pageUrl = new URL(url);
-  pageUrl.searchParams.set("supports", "reasoning");
+  pageUrl.searchParams.set("supports", budgets.size ? "tools" : "reasoning");
   pageUrl.searchParams.set("limit", "500");
   let offset = 0;
   while (wanted.size) {
@@ -30,11 +32,15 @@ async function platformCapabilities(url: URL, wanted: Set<string>, list: List) {
     if (!Array.isArray(page?.models) || !page.models.length) break;
     for (const value of page.models) {
       const row = record(value);
-      const slug = record(row?.model)?.slug;
+      const model = record(row?.model);
+      const slug = model?.slug;
       if (!row || typeof slug !== "string" || !wanted.delete(slug)) continue;
+      const input = positiveInteger(model?.max_input_tokens);
+      if (input) inputs.set(slug, input);
+      if (!reasoning.has(slug)) continue;
       const route = leadRoute(row, Array.isArray(row.default_provider_ids) ? row.default_provider_ids : []);
-      const capabilities = record(route?.capabilities);
-      if (capabilities) result.set(slug, capabilities);
+      const caps = record(route?.capabilities);
+      if (caps) capabilities.set(slug, caps);
       else details.push(slug);
     }
     offset += page.models.length;
@@ -47,30 +53,43 @@ async function platformCapabilities(url: URL, wanted: Set<string>, list: List) {
     const waterfall = row.default_waterfall.map(record)
       .filter((rung): rung is Row => !!rung && (rung.status === undefined || rung.status === "active"))
       .sort((a, b) => Number(a.position) - Number(b.position));
-    const capabilities = record(leadRoute(row, waterfall.map(rung => rung.model_provider_id))?.capabilities);
-    if (capabilities) result.set(slug, capabilities);
+    const caps = record(leadRoute(row, waterfall.map(rung => rung.model_provider_id))?.capabilities);
+    if (caps) capabilities.set(slug, caps);
   }
   for (let start = 0; start < details.length; start += 4) {
     await Promise.all(details.slice(start, start + 4).map(readDetail));
   }
-  return result;
+  return { capabilities, inputs };
 }
 
-export async function fillHostedThinking(models: ChatModel[], entries: unknown[], stored: Readonly<ModelsStoreEntry> | undefined,
+export async function fillHostedMetadata(models: ChatModel[], entries: unknown[], stored: Readonly<ModelsStoreEntry> | undefined,
   url: URL, list: List): Promise<void> {
-  const unresolved = new Map(models.filter(model => !model.thinkingLevelMap).map(model => [model.id, model]));
+  const byId = new Map(models.map(model => [model.id, model]));
   const slugs = new Map<string, string>();
+  const budgets = new Map<ChatModel, { slug: string; total: number }>();
   for (const value of entries) {
     const entry = record(value);
     if (typeof entry?.id !== "string") continue;
-    const model = unresolved.get(entry.id);
-    if (model && (model.reasoning || !Array.isArray(entry.supported_parameters))) {
-      slugs.set(entry.id, catalogSlug(entry.id, entry.canonical_slug));
+    const model = byId.get(entry.id);
+    if (!model) continue;
+    const slug = catalogSlug(entry.id, entry.canonical_slug);
+    if (!model.thinkingLevelMap && (model.reasoning || !Array.isArray(entry.supported_parameters))) {
+      slugs.set(entry.id, slug);
+    }
+    const total = positiveInteger(entry.context_length);
+    if (total && !positiveInteger(entry.max_input_tokens) && !positiveInteger(record(entry.top_provider)?.max_input_tokens)) {
+      budgets.set(model, { slug, total });
     }
   }
-  const capabilities = await platformCapabilities(url, new Set(slugs.values()), list);
+  const budgetSlugs = new Set([...budgets.values()].map(budget => budget.slug));
+  const { capabilities, inputs } = await platformMetadata(url, new Set(slugs.values()), budgetSlugs, list);
+  for (const [model, { slug, total }] of budgets) {
+    const input = inputs.get(slug);
+    if (input) model.contextWindow = Math.min(input, total);
+  }
   const cached = new Map(stored?.models.map(model => [model.id, model]));
-  for (const model of unresolved.values()) {
+  for (const model of models) {
+    if (model.thinkingLevelMap) continue;
     const slug = slugs.get(model.id);
     const route = slug === undefined ? undefined : capabilities.get(slug);
     const previous = cached.get(model.id);
