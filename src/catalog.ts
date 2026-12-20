@@ -118,10 +118,12 @@ function chatModel(entry: Record<string, unknown>, provider: GatewayId, baseUrl:
   const thinking = thinkingSettings(api, entry.supported_reasoning_efforts ?? reasoning?.supported_reasoning_efforts,
     entry.supports_reasoning ?? reasoning?.supports_reasoning, advertisedReasoning);
   const tokensField = details.chat_max_tokens_field;
+  const policy = record(entry.data_policy ?? route.data_policy);
 
   return {
     id,
     name: typeof entry.name === "string" && entry.name.trim() ? entry.name : id,
+    ...(provider === "experiential" && policy?.zdr === true ? { label: "ZDR" } : {}),
     provider,
     api,
     // The Anthropic SDK appends /v1/messages to its base URL.
