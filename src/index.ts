@@ -1,11 +1,12 @@
-import { createHash } from "node:crypto";
 import { createProvider, envApiKeyAuth, type ApiKeyAuth, type ApiKeyCredential, type ModelsStoreEntry } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi, openAICompletionsApi, openAIResponsesApi } from "@earendil-works/pi-ai/compat";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { parseCatalog, type GatewayApi, type GatewayId } from "./catalog.ts";
 import { fillHostedMetadata } from "./hosted-thinking.ts";
+import { gatewayScope, Hosted, hostedUrl } from "./hosted-account.ts";
+import { promotions } from "./benefits.ts";
+import { registerAccountUI } from "./account-ui.ts";
 
-const hostedUrl = "https://api.experientiallabs.ai/api/v1";
 const localUrl = "http://127.0.0.1:8000/v1";
 const savedAliases = new Map([
   ["experiential-small-model", "experiential-small"],
@@ -67,7 +68,7 @@ function gatewayAuth(name: string, variables: string[], endpoint?: string): ApiK
   };
 }
 
-export function gatewayProvider(id: GatewayId, endpoint: string) {
+export function gatewayProvider(id: GatewayId, endpoint: string, host = new Hosted()) {
   const baseUrl = apiRoot(endpoint);
   const hosted = id === "experiential";
   const localEndpoint = hosted ? undefined : baseUrl;
@@ -101,13 +102,19 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
         return response.json();
       }
       const hasNativeCatalog = hosted && new URL(root).pathname.endsWith("/api/v1");
+      const account = hosted && root === hostedUrl ? host.use(gatewayScope(root, key)) : undefined;
+      const benefits = account?.refresh(key, context.force);
       const [catalog, capabilities] = await Promise.all([
         list(root + "/models"),
         hasNativeCatalog ? list(new URL("../../v1/models", root + "/").href).catch(() => undefined) : undefined,
       ]);
       const models = parseCatalog(catalog, id, root, capabilities);
       if (hasNativeCatalog) {
-        await fillHostedMetadata(models, catalog.data, context.stored, new URL("../models", root + "/"), list);
+        let promos = new Map<string, number>();
+        await fillHostedMetadata(models, catalog.data, context.stored, new URL("../models", root + "/"), list,
+          account ? page => { promos = promotions(page); } : undefined);
+        await benefits;
+        if (!context.signal.aborted) account?.setCatalog(models, catalog.data, promos);
         for (const [alias, current] of savedAliases) {
           const model = models.find(model => model.id === current);
           if (model && !models.some(model => model.id === alias)) models.push({ ...model, id: alias });
@@ -123,15 +130,18 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
     const credential = context.credential?.type === "api_key" ? context.credential : undefined;
     const key = credentialForEndpoint(credential, localEndpoint)?.key;
     const effectiveKey = key || keyVariables.map(variable => process.env[variable]).find(Boolean);
-    const scope = effectiveKey && createHash("sha256").update(catalogRoot(context.baseUrl))
-      .update("\0").update(effectiveKey).digest("hex");
+    const root = catalogRoot(context.baseUrl);
+    const scope = effectiveKey && gatewayScope(root, effectiveKey);
+    if (hosted) host.use(root === hostedUrl ? scope : undefined);
     const stored = context.stored as Readonly<ScopedCatalog> | undefined;
     await refresh({
       ...context,
       stored: scope && stored?.gatewayScope === scope ? stored : { models: [] },
       publish: publication => {
         if (!publication.persist || !scope) return context.publish(publication);
-        const persist: ScopedCatalog = { ...publication.persist, gatewayScope: scope };
+        // Labels are live account and route information. An offline catalog cannot confirm them.
+        const models = publication.persist.models.map(({ label, ...model }) => model);
+        const persist: ScopedCatalog = { ...publication.persist, models, gatewayScope: scope };
         return context.publish({ ...publication, persist });
       },
     });
@@ -140,7 +150,9 @@ export function gatewayProvider(id: GatewayId, endpoint: string) {
 }
 
 export default function experiential(pi: ExtensionAPI): void {
-  pi.registerProvider(gatewayProvider("experiential", hostedUrl));
+  const host = new Hosted();
+  pi.registerProvider(gatewayProvider("experiential", hostedUrl, host));
+  registerAccountUI(pi, host);
   if (process.env.EXPLABS_BASE_URL || process.env.EXP_GATEWAY_KEY) {
     pi.registerProvider(gatewayProvider("experiential-local", process.env.EXPLABS_BASE_URL || localUrl));
   }

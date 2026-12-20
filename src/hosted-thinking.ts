@@ -17,18 +17,21 @@ function leadRoute(row: Row, ids: unknown[]) {
   }
 }
 
-async function platformMetadata(url: URL, reasoning: Set<string>, budgets: Set<string>, list: List) {
+async function platformMetadata(url: URL, reasoning: Set<string>, budgets: Set<string>, list: List,
+  readBenefits?: (page: Row) => void) {
   const wanted = new Set([...reasoning, ...budgets]);
   const capabilities = new Map<string, Row>();
   const inputs = new Map<string, number>();
   const details: string[] = [];
   const pageUrl = new URL(url);
-  pageUrl.searchParams.set("supports", budgets.size ? "tools" : "reasoning");
+  pageUrl.searchParams.set("supports", budgets.size || !reasoning.size ? "tools" : "reasoning");
   pageUrl.searchParams.set("limit", "500");
+  if (readBenefits) pageUrl.searchParams.set("include_viewer_plan", "true");
   let offset = 0;
-  while (wanted.size) {
+  while (wanted.size || (readBenefits && offset === 0)) {
     pageUrl.searchParams.set("offset", String(offset));
     const page = record(await list(pageUrl.href).catch(() => undefined));
+    if (page && offset === 0) readBenefits?.(page);
     if (!Array.isArray(page?.models) || !page.models.length) break;
     for (const value of page.models) {
       const row = record(value);
@@ -63,7 +66,7 @@ async function platformMetadata(url: URL, reasoning: Set<string>, budgets: Set<s
 }
 
 export async function fillHostedMetadata(models: ChatModel[], entries: unknown[], stored: Readonly<ModelsStoreEntry> | undefined,
-  url: URL, list: List): Promise<void> {
+  url: URL, list: List, readBenefits?: (page: Row) => void): Promise<void> {
   const byId = new Map(models.map(model => [model.id, model]));
   const slugs = new Map<string, string>();
   const budgets = new Map<ChatModel, { slug: string; total: number }>();
@@ -82,7 +85,7 @@ export async function fillHostedMetadata(models: ChatModel[], entries: unknown[]
     }
   }
   const budgetSlugs = new Set([...budgets.values()].map(budget => budget.slug));
-  const { capabilities, inputs } = await platformMetadata(url, new Set(slugs.values()), budgetSlugs, list);
+  const { capabilities, inputs } = await platformMetadata(url, new Set(slugs.values()), budgetSlugs, list, readBenefits);
   for (const [model, { slug, total }] of budgets) {
     const input = inputs.get(slug);
     if (input) model.contextWindow = Math.min(input, total);

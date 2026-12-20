@@ -4,7 +4,7 @@ A community provider extension for using the Experiential Labs gateway in Pi. Ch
 
 ## Install
 
-Requires Pi 1.6.1 or later in the 1.x series and Node.js 22.19 or later.
+Requires Pi 1.9.0 or later in the 1.x series and Node.js 22.19 or later.
 
 ```sh
 pi install git:github.com/ronedgecomb/pi-experientiallabs
@@ -29,6 +29,41 @@ pi --model experiential/experiential-small -p "Summarize this project."
 ```
 
 After discovery, `pi --list-models experiential` shows the saved models for use in scripts. The extension checks [your account's model catalog](https://docs.experientiallabs.ai/reference/list-models) for tool support, output limits, and token prices. It uses the [advertised input limit](https://docs.experientiallabs.ai/docs/coding-agents#context-budget-use-max_input_tokens) when available. For a combined context window, it reserves space for output. Missing prices contribute zero to Pi's cost estimate.
+
+## Hosted plans and promotions
+
+Search `/model free`, `/model promo`, `/model 50%` or `/model zdr`. Pi also searches labels in `/scoped-models`. A search is fuzzy, so check the label before selecting a model.
+
+| Label | Meaning |
+| --- | --- |
+| Free only | A listed `:free` route stops when its promotion runs out. |
+| Free on Pro, Max or Ultra | Plan coverage while the applicable allowance lasts. Further use can draw from your wallet. |
+| Free core | A shared token allowance on the Free plan. |
+| 50% off | The plan discount while the daily allowance lasts. |
+| 50% off · Promo or Free promo | An eligible promotion. The larger of a plan discount and a promotion applies. |
+| ZDR | The gateway confirms zero data retention on every eligible route. |
+
+While a hosted model is selected, Pi's footer shows your plan, the active benefit, today's remaining credits or tokens and the organization's dollar balance.
+
+```text
+Pro · Included · 700/700 daily credits left · $45.34 balance
+```
+
+At 10% of the daily allowance or less, the footer shows the time to reset. [Plan discounts](https://docs.experientiallabs.ai/kb/plans-and-pricing) and included models share the daily allowance. [Free usage rules](https://docs.experientiallabs.ai/kb/free-models) explain when requests stop or continue on credits.
+
+### Account overlay
+
+Run `/experiential` in Pi's terminal to open [account details](https://docs.experientiallabs.ai/docs/account-api) over the conversation. Use **Tab** and **Shift+Tab** to move between views.
+
+- **Overview** shows how much of your daily allowance remains, when it resets, your account balance and the current hosted model's rates per million tokens.
+- **Benefits** lists eligible models by discount. Press **/** to search by name, ID, benefit or `ZDR`, then **Enter** to apply the filter. Use the arrow keys or Page Up and Page Down to browse. **Enter** on a row shows the model's rates, token limits and available thinking levels.
+- **Usage** separates lifetime account credits, plan allowances and spending on the current API key. Reset times use your local time zone.
+
+Browsing leaves your model unchanged. To switch, press **s** in model details or **Ctrl+Enter** on a row if your terminal supports it. The session's model scope still applies.
+
+Press **r** to refresh the account and catalog in place. **Esc** backs out of details, clears a search or closes the overlay. Pi's session total uses catalog rates. Both that total and the overlay's discounted estimate can differ from the final charge.
+
+Account reads use Pi's hosted credential. The extension refreshes balances on session start, model changes and completed runs, grouping reads within 15 seconds. Public plan discounts are cached for five minutes. Live labels and balances stay out of the saved model catalog. Offline sessions and self-hosted gateways skip account reads.
 
 ## Self-hosted gateway
 
